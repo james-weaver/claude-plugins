@@ -1,0 +1,8 @@
+{
+  "name": "vibecheck",
+  "version": "0.1.0",
+  "description": "A meter for your own tone. Haiku rates each message for sarcasm, passive aggression and hostility; when the vibes go bad, you're nudged to make a cup of tea.",
+  "author": {
+    "name": "James Weaver"
+  }
+}

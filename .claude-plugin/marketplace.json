@@ -1,0 +1,13 @@
+{
+  "name": "james-weaver",
+  "owner": {
+    "name": "James Weaver"
+  },
+  "plugins": [
+    {
+      "name": "vibecheck",
+      "source": "./plugins/vibecheck",
+      "description": "A meter for your own tone. Haiku rates each message for sarcasm, passive aggression and hostility; when the vibes go bad, you're nudged to make a cup of tea."
+    }
+  ]
+}
