@@ -48,6 +48,9 @@ call is made:
 | Budget per call | $0.01 (`--max-budget-usd`) |
 | Timeout per call | 30 seconds |
 | Off switch | `touch ~/.claude/vibecheck/off` (remove the file to switch back on) |
+| Failed ratings | logged to `~/.claude/vibecheck/errors.log` |
+| Meter looks stuck | `scripts/status.sh [session-id-prefix]` shows every session's meter, last rating, any rating in flight and recent failures |
+| Debug | `VIBECHECK_DEBUG=1` logs each raw prompt to `~/.claude/vibecheck/debug.log` |
 
 ## Privacy
 
@@ -95,9 +98,9 @@ If you don't have a status line yet, this is enough on its own:
 ```
 
 ```
- 1/10  ░░░░░░░░ good vibes   can you add a test for this
- 6/10  ▓▓▓▓░░░░ so-so vibes  honestly, did you even read the file?
- 8/10  ▓▓▓▓▓▓▓░ bad vibes    wow. truly groundbreaking work, breaking the build twice
+ 0/10  ░░░░░░░░ good vibes   can you add a test for this
+ 6/10  ▓▓░░░░░░ good vibes   honestly, did you even read the file?
+ 6/10  ▓▓▓▓▓░░░ so-so vibes  wow. truly groundbreaking work, breaking the build twice
 ```
 
 Each message is rated on a throwaway meter, so your real sessions aren't

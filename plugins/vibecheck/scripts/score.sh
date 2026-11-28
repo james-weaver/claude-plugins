@@ -9,7 +9,26 @@ DIR="${VIBECHECK_DIR:-$HOME/.claude/vibecheck}"
 mkdir -p "$DIR/state"
 state="$DIR/state/$session.json"
 lock="$state.lock"
-touch "$state.busy"; trap 'rm -f "$state.busy"' EXIT
+log="$DIR/errors.log"
+. "$(dirname "$0")/lib.sh"
+
+fail() {   # log why a rating failed and exit non-zero
+  # Append and trim under one log-wide lock, so scorers in other sessions
+  # can't lose each other's lines. If the lock is busy, the line is dropped.
+  ( exec 7>>"$log.lock" && flock_fd 7 2 || exit
+    printf '%s %s: %s\n' "$(date '+%F %T')" "$session" "$1" >>"$log"
+    if [ "$(wc -l <"$log")" -gt 400 ]; then
+      tmp=$(mktemp "$log.XXXXXX") && tail -n 200 "$log" >"$tmp" && mv "$tmp" "$log"
+    fi )
+  exit 1
+}
+
+# hook.sh hands over the session's busy lock on fd 9. When run directly
+# (try.sh), take it here; either way the kernel releases it when this exits.
+if [ -z "${VIBECHECK_BUSY_HELD:-}" ]; then
+  clear_legacy_marker "$state.busy"
+  exec 9>>"$state.busy" && flock_fd 9 || fail "a rating is already in flight for this session"
+fi
 
 # Tuning
 FILL_PER_POINT=6    # a rating of 7 adds 42%
@@ -17,8 +36,7 @@ KEEP=0.8            # each message keeps 80% of the existing meter
 IDLE_DRAIN=1        # % lost per idle minute
 
 # Recent messages give the model context: "as I said" lands harder the third time.
-history="[]"
-[ -f "$state" ] && history=$(jq -c '.history // []' "$state")
+history=$(jq -ec '.history // []' "$state" 2>/dev/null) || history="[]"
 context=$(jq -r 'if length == 0 then "(none)" else map("- " + .) | join("\n") end' <<<"$history")
 
 system='You measure bad vibes in messages a developer sends to their AI coding assistant: sarcasm, passive aggression and open hostility all count equally.
@@ -37,18 +55,26 @@ $context
 Latest message:
 $message"
 
-rating=$(perl -e 'alarm shift; exec @ARGV' 30 claude -p --model haiku --tools "" --strict-mcp-config \
+# env -u CLAUDECODE: some Claude Code versions refuse to start inside another session.
+errfile=$(mktemp "${TMPDIR:-/tmp}/vibecheck.XXXXXX")
+out=$(perl -e 'alarm shift; exec @ARGV' 30 env -u CLAUDECODE claude -p --model haiku --tools "" --strict-mcp-config \
   --no-session-persistence --disable-slash-commands --max-budget-usd 0.01 \
-  --system-prompt "$system" "$user_msg" 2>/dev/null | grep -oE '[0-9]+' | head -1)
-[ -z "$rating" ] && exit 0
-[ "$rating" -gt 10 ] && rating=10
+  --system-prompt "$system" "$user_msg" 2>"$errfile" 9>&-)   # claude must not hold the busy lock
+status=$?
+err=$(head -c 300 "$errfile" | tr '\n' ' '); rm -f "$errfile"
+[ "$status" -eq 0 ] || fail "claude -p exited $status: $err"
+# Accept only a bare integer 0-10, so digits in an error message never count.
+[[ $out =~ ^[[:space:]]*0*([0-9]|10)[[:space:]]*$ ]] || fail "unexpected reply: $(head -c 200 <<<"$out" | tr '\n' ' ')"
+rating=${BASH_REMATCH[1]}
 
-# Simple lock so two quick messages don't clobber each other.
-for _ in $(seq 50); do mkdir "$lock" 2>/dev/null && break; sleep 0.1; done
-trap 'rmdir "$lock" 2>/dev/null; rm -f "$state.busy"' EXIT
+# Lock so two writers (another rating, or hook.sh's reset) can't clobber each other.
+clear_legacy_marker "$lock"
+exec 8>>"$lock" && flock_fd 8 5 || fail "state is locked by another writer"
 
-[ -f "$state" ] || echo '{}' >"$state"
-jq --argjson r "$rating" --arg msg "$message" --argjson now "$(date +%s)" \
+# Start from {} if the state is missing, empty or corrupt (e.g. a scorer was
+# killed while creating it), or the meter would stay stuck on it forever.
+jq -e 'type == "object"' "$state" >/dev/null 2>&1 || echo '{}' >"$state"
+update_state "$state" --argjson r "$rating" --arg msg "$message" --argjson now "$(date +%s)" \
    --argjson fill "$FILL_PER_POINT" --argjson keep "$KEEP" --argjson drain "$IDLE_DRAIN" '
   (.meter // 0) as $m
   | (if .updated then (($now - .updated) / 60 * $drain) else 0 end) as $idle
@@ -57,4 +83,4 @@ jq --argjson r "$rating" --arg msg "$message" --argjson now "$(date +%s)" \
   | .last = $r
   | .updated = $now
   | .history = ((.history // []) + [$msg[0:400]] | .[-3:])
-' "$state" >"$state.tmp" && mv "$state.tmp" "$state"
+' || fail "could not update state"

@@ -7,12 +7,14 @@ SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
 DATA="${VIBECHECK_DIR:-$HOME/.claude/vibecheck}"
 session="try-$$"
 state="$DATA/state/$session.json"
-trap 'rm -f "$state" "$state.busy"; rmdir "$state.lock" 2>/dev/null' EXIT
+trap 'rm -f "$state" "$state.busy" "$state.lock"' EXIT
 
 [ $# -eq 0 ] && { echo "usage: $0 \"message\" [\"message\" ...]"; exit 1; }
 for msg in "$@"; do
-  bash "$SCRIPTS/score.sh" "$session" "$msg"
-  [ -f "$state" ] || { echo "rating failed (is \`claude\` signed in?)"; exit 1; }
+  bash "$SCRIPTS/score.sh" "$session" "$msg" || {
+    # errors.log is shared with every session, so only read this run's entries.
+    reason=$(grep -F " $session: " "$DATA/errors.log" 2>/dev/null | tail -n 1 | cut -d' ' -f4-)
+    echo "rating failed: ${reason:-no reason was logged; check that \`claude -p\` works}"; exit 1; }
   printf '%2s/10  %s  %s\n' "$(jq -r '.last // "?"' "$state")" \
     "$(jq -nc --arg s "$session" '{session_id: $s}' | bash "$SCRIPTS/segment.sh")" "$msg"
 done

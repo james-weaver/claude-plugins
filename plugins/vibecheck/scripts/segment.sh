@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Vibecheck: status line segment. Prints e.g. "▓▓▓░░░░░ so-so vibes" in colour,
-# or nothing if this session has no rating yet.
+# An empty "good vibes" meter shows until the session's first rating.
 #
 # Takes Claude Code's status line JSON on stdin (it needs .session_id).
 # The hook keeps a stable link to this file at ~/.claude/vibecheck/segment.sh,
@@ -12,9 +12,10 @@ DATA="${VIBECHECK_DIR:-$HOME/.claude/vibecheck}"
 
 session=$(jq -r '.session_id // empty' 2>/dev/null)
 state="$DATA/state/$session.json"
-[ -n "$session" ] && [ -f "$state" ] || exit 0
+[ -n "$session" ] || exit 0
 
-meter=$(jq -r '.meter // 0 | floor' "$state")
+meter=0
+[ -f "$state" ] && meter=$(jq -er '.meter // 0 | floor' "$state" 2>/dev/null) || meter=0
 filled=$(( meter * 8 / 100 )); bar=""
 for i in 1 2 3 4 5 6 7 8; do [ "$i" -le "$filled" ] && bar+="▓" || bar+="░"; done
 if   [ "$meter" -ge 100 ]; then color=31; mood="cup of tea vibes ☕"  # red
