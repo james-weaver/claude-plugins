@@ -11,3 +11,7 @@ Claude Code plugins.
 | [vibecheck](plugins/vibecheck/) | A meter for your own tone. Haiku rates each message for sarcasm, passive aggression and hostility; when the vibes go bad, you're nudged to make a cup of tea. |
 
 Install one with `/plugin install <name>@james-weaver`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
